@@ -1,7 +1,8 @@
-"""Cut roads, railways and power grid out of the OSM file of Germany.
+"""Cut roads, railways and power grid around Bavaria out of the OSM country files.
 
-Keeps Bavaria plus a 20 km margin, because the nearest motorway or substation
-of a point at the border can lie on the other side of it.
+The nearest motorway or substation of a point at the border can lie on the other
+side of it. So the files of the neighbouring countries are included, and the
+margin is larger than the longest nearest distance found inside Bavaria.
 """
 import argparse
 import json
@@ -9,15 +10,15 @@ from pathlib import Path
 
 import geopandas as gpd
 import osmium
+import pandas as pd
 from osmium.filter import GeoInterfaceFilter, TagFilter
 
 from boundary import bavaria
 from download import RAW, check_md5, download
 
-URL = "https://download.openstreetmap.fr/extracts/europe/germany"
-GERMANY = RAW / "germany.osm.pbf"
-SMALL = RAW / "germany_layers.osm.pbf"
-MARGIN_M = 20_000
+URL = "https://download.openstreetmap.fr/extracts/europe"
+COUNTRIES = ["germany", "austria", "czech_republic", "switzerland"]
+MARGIN_M = 50_000
 
 LAYERS = {
     "motorway": [("highway", "motorway")],
@@ -36,7 +37,7 @@ COLUMNS = {
 
 
 class SkipCutWays:
-    """Drop ways that lose nodes because the OSM file ends at the German border."""
+    """Drop ways that lose nodes because an OSM country file ends at the border."""
 
     def way(self, way):
         return not all(node.location.valid() for node in way.nodes)
@@ -76,31 +77,39 @@ def clip_to(layer, area):
     return layer[layer.intersects(area)].clip(area).explode(ignore_index=True)
 
 
+def prepare_country(country):
+    """Download one country and reduce it to our layers. Returns the small file and its date."""
+    full = RAW / f"{country}.osm.pbf"
+    small = RAW / f"{country}_layers.osm.pbf"
+    download(f"{URL}/{country}.osm.pbf", full)
+    check_md5(full, f"{URL}/{country}.osm.pbf.md5")
+    keep_wanted_tags(full, small)
+    with osmium.io.Reader(str(full)) as reader:
+        return small, reader.header().get("osmosis_replication_timestamp")
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--out", type=Path, default=Path("data/osm"))
     out = parser.parse_args().out
     out.mkdir(parents=True, exist_ok=True)
 
-    download(f"{URL}.osm.pbf", GERMANY)
-    check_md5(GERMANY, f"{URL}.osm.pbf.md5")
-    keep_wanted_tags(GERMANY, SMALL)
-
+    prepared = {country: prepare_country(country) for country in COUNTRIES}
     area = bavaria().union_all().buffer(MARGIN_M)
     counts = {}
     for name in LAYERS:
-        layer = clip_to(read_layer(name, SMALL), area)
+        parts = [clip_to(read_layer(name, small), area) for small, _ in prepared.values()]
+        # Objects that cross a border are in the files of both countries.
+        layer = pd.concat(parts, ignore_index=True).drop_duplicates("geometry")
         layer.to_file(out / "osm_bavaria.gpkg", layer=name)
         counts[name] = len(layer)
         print(f"{name}: {len(layer)} objects, {layer.length.sum() / 1000:.0f} km")
 
-    with osmium.io.Reader(str(GERMANY)) as reader:
-        data_date = reader.header().get("osmosis_replication_timestamp")
     info = {
-        "source": f"{URL}.osm.pbf",
-        "data_date": data_date,
+        "source": f"{URL}/",
+        "data_date": {country: date for country, (_, date) in prepared.items()},
         "licence": "ODbL 1.0, (c) OpenStreetMap contributors",
-        "area": f"Bavaria (VG250) plus {MARGIN_M // 1000} km, Germany only",
+        "area": f"Bavaria (VG250) plus {MARGIN_M // 1000} km",
         "crs": "EPSG:25832",
         "objects": counts,
     }
