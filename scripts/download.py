@@ -13,13 +13,20 @@ session = requests.Session()
 session.mount("https://", HTTPAdapter(max_retries=Retry(total=8, backoff_factor=1)))
 
 
+def file_size(url):
+    reply = session.head(url, allow_redirects=True, timeout=60)
+    reply.raise_for_status()
+    return int(reply.headers["Content-Length"])
+
+
 def download(url, path):
     """Download url to path. An interrupted download continues where it stopped."""
     path.parent.mkdir(parents=True, exist_ok=True)
     done = path.stat().st_size if path.exists() else 0
+    # Some servers answer a request beyond the end of the file with an error page.
+    if done == file_size(url):
+        return
     with session.get(url, headers={"Range": f"bytes={done}-"}, stream=True, timeout=60) as reply:
-        if reply.status_code == 416:  # nothing left to download
-            return
         reply.raise_for_status()
         mode = "ab" if reply.status_code == 206 else "wb"
         with open(path, mode) as file:
