@@ -19,8 +19,8 @@ def make_units(*rows):
     return gpd.GeoDataFrame(table, geometry=points, crs="EPSG:25832")
 
 
-@pytest.mark.parametrize("distance, parks", [(200, 1), (201, 2)])
-def test_units_up_to_200_m_apart_are_one_park(distance, parks):
+@pytest.mark.parametrize("distance, parks", [(400, 1), (401, 2)])
+def test_units_up_to_400_m_apart_are_one_park(distance, parks):
     units = make_units([0, "2020-01-01", 600, None], [distance, "2020-01-01", 600, None])
     assert len(merge_units(units)) == parks
 

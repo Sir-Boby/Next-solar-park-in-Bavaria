@@ -12,8 +12,8 @@ from solar_units import FIRST_YEAR_OF_NEW_RULES, MIN_KW, STUDY_YEARS, award_grou
 
 # Kotthoff et al. (arXiv 2304.10581) accept the same distance when they check this register.
 MAX_OUTSIDE_M = 1500
-# Dunnett et al. 2020 (10.1038/s41597-020-0469-8) find 200 to 400 m.
-MERGE_M = 200
+# Dunnett et al. 2020 (10.1038/s41597-020-0469-8) find 200 to 400 m and use 400 m.
+MERGE_M = 400
 # EEG § 24 (2): plants started within 24 consecutive calendar months count as one.
 MERGE_MONTHS = 24
 
